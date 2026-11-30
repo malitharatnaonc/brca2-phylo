@@ -54,13 +54,27 @@ def compute_metrics(record) -> dict:
         "gc_irrelevant_aromaticity": analysis.aromaticity(),
     }
     if HAVE_METAPREDICT:
-        scores = meta.predict_disorder(seq)
-        pct_disorder = sum(1 for s in scores if s >= 0.5) / len(scores)
-        out["pct_disorder"] = pct_disorder
-        out["frac_disorder_long_stretch"] = longest_disordered_stretch_fraction(scores)
+        # Some sequences (often lower-confidence gene predictions from
+        # non-model organisms) contain ambiguous amino acid codes (X, B, Z,
+        # U, O) that metapredict's one-hot encoder rejects outright, even
+        # though the rest of this function's metrics (above) tolerate them
+        # fine. Rather than let one such sequence crash the whole batch, or
+        # silently drop it with no record, catch it specifically and flag
+        # which accessions were affected.
+        try:
+            scores = meta.predict_disorder(seq)
+            pct_disorder = sum(1 for s in scores if s >= 0.5) / len(scores)
+            out["pct_disorder"] = pct_disorder
+            out["frac_disorder_long_stretch"] = longest_disordered_stretch_fraction(scores)
+            out["disorder_error"] = None
+        except ValueError as e:
+            out["pct_disorder"] = None
+            out["frac_disorder_long_stretch"] = None
+            out["disorder_error"] = str(e)
     else:
         out["pct_disorder"] = None
         out["frac_disorder_long_stretch"] = None
+        out["disorder_error"] = None
     return out
 
 
@@ -75,4 +89,12 @@ if __name__ == "__main__":
     rows = [compute_metrics(r) for r in records]
     df = pd.DataFrame(rows)
     df.to_csv(out_path, sep="\t", index=False)
+
+    n_failed = df["disorder_error"].notna().sum()
+    if n_failed:
+        print(f"WARNING: {n_failed}/{len(df)} sequences failed disorder prediction "
+              f"(likely ambiguous amino acid codes like X/B/Z/U/O) - their other "
+              f"metrics (length, pI, charge, cys_count) are still present, only "
+              f"pct_disorder/frac_disorder_long_stretch are blank for these. See "
+              f"the 'disorder_error' column in {out_path} for which ones and why.")
     print(f"Computed disorder/composition metrics for {len(df)} sequences -> {out_path}")

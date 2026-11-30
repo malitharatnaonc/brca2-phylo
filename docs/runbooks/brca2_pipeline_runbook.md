@@ -236,3 +236,35 @@ design - it moves between laptop and Nemo via `rsync`, not git. Only
 - **A `*_MODULE`/`*_SETUP` job fails immediately**: you haven't filled in
   section 0 of this runbook yet - the job scripts deliberately exit with an
   error rather than silently guessing a module name.
+
+## Current status (as of late Nov 2026) - read this first
+
+This section exists so a fresh Claude Code session (or anyone else picking
+this up) has full context without re-deriving it. Pipeline stages, in order:
+
+### Done
+- **jackhmmer search** (Nemo): against `/flask/reference/Alphafold3_dataset/datasets/uniref90_2022_05.fa`. Complete.
+- **Parse/taxonomy/filter** (laptop): final filtered set is `data/processed/homologs_filtered.fasta` - **1649 homologs**, one per species (`per_species_top_n=1`), `min_domain_coverage=0.15` against **core-domain coverage** (not naive whole-length coverage - see `CORE_DOMAINS` in `scripts/filter_hits.py`; this metric exists specifically to not penalise divergent partial-domain orthologs, which is most of what this project is actually looking for).
+- **MSA** (Nemo, MAFFT `--auto`): `results/msa/homologs_aln.fasta`.
+- **Tree** (Nemo, IQ-TREE static binary at `tools/iqtree-2.4.0/bin/iqtree2`, `MSET=LG,WAG,JTT MRATE=G,R CMAX=6`): `results/tree/homologs.*`. **Did not converge** (`bootstrap analysis did not converge`) even after a ~10.5 day run with an HPC-granted time extension - treat bootstrap support values as approximate, not precise, especially on less-certain branches. If ever revisited, `BCOR=0.95` (relaxes the default 0.99 convergence threshold) is wired into `slurm_jobs/03_iqtree.sbatch` but untested.
+- **BRC-repeat counts** (via `nint` interactive job on Nemo, not a full module install on the laptop): `results/metrics/brc_repeat_counts.tsv`.
+- **Disorder/composition metrics** (laptop): `scripts/disorder_composition.py` just had two bugs fixed - (1) `if scores` on a numpy array raising an ambiguous-truth-value error, (2) sequences containing ambiguous amino acid codes (X/B/Z/U/O - common in lower-confidence gene predictions from non-model organisms) crashing metapredict's one-hot encoder; now caught per-sequence and reported via a `disorder_error` column rather than crashing the whole batch. **Needs to be (re)run and its output confirmed** - command below.
+
+### Immediate next steps
+1. Run (needs these exact env vars on this Mac - see gotcha below):
+   ```
+   KMP_DUPLICATE_LIB_OK=TRUE OMP_NUM_THREADS=1 python scripts/disorder_composition.py data/processed/homologs_filtered.fasta results/metrics/disorder_composition.tsv
+   ```
+2. Then: `python scripts/merge_metrics.py results/metrics/disorder_composition.tsv results/metrics/brc_repeat_counts.tsv data/processed/hits_with_taxonomy.tsv results/metrics/homolog_metrics.tsv`
+3. **Before running `scripts/afdb_lookup.py` for real**: it almost certainly needs the same hardening already applied to `filter_hits.py`'s sequence-fetch (retries + resumability + explicit per-failure-reason reporting instead of silent `except: return None`). Every single per-accession external API call in this project so far has turned out to have this exact latent bug (`fetch_taxonomy.py` was 46% silently missing, `filter_hits.py`'s fetch_sequence was ~39% silently missing through two more rounds of fixes - UniParc fallback, slower request pace, actual error capture). Don't assume `afdb_lookup.py` is different - read it first and harden proactively.
+4. Then stage 5 (Nemo, GPU): ColabFold on whatever AlphaFold DB doesn't cover (`slurm_jobs/04_colabfold_direct.sbatch`).
+5. Then stage 6 (laptop): final merge + the tree-with-metrics visualization in `notebooks/analysis.py`.
+
+### Environment gotchas worth knowing
+- **This Mac (arm64) needs `KMP_DUPLICATE_LIB_OK=TRUE OMP_NUM_THREADS=1`** for anything touching `metapredict`/`torch` - a genuine OpenMP runtime conflict (two copies of `libomp.dylib` loaded), not fixable by reinstalling, single-threading avoids the race entirely.
+- **Nemo paths**: project lives at `/nemo/lab/zhangx/home/users/ratnawm/brca2-phylo`. Home dir is `/camp/home/ratnawm` (5GB quota, legacy path from before the camp->nemo rename - never put anything substantial there).
+- **Nemo modules** (confirmed, not guessed): `HMMER/3.4-gompi-2023a`, `MAFFT/7.526-GCC-14.2.0-with-extensions`, `ColabFold/1.5.2-foss-2022a-CUDA-11.7.0`. No IQ-TREE or ESMFold module - IQ-TREE uses the static binary; ESMFold isn't used at all, ColabFold covers structure prediction directly instead.
+- **Cluster venv** (`venvs/brca2phylo`) needs `ml Python/3.11.3-GCCcore-12.3.0` loaded in the same session to invoke directly - it's a thin wrapper around that module's Python, not a standalone copy.
+- **GPU partition**: `ga100` (open access, 4xA100-80GB/node). `gh100`/`gl40` are faster but need an access request first. Never use `vis` for batch work (capped at 1 GPU/user, 16h, meant for visualisation sessions).
+- **HPC team does grant manual time extensions** on running jobs (confirmed via #hpc Slack precedent) - email `its-helpdesk@crick.ac.uk` with a subject line that clearly signals "Nemo HPC" so it triages correctly through the general IT inbox, job ID + requested hours, no need to describe the workload.
+- **git workflow**: edit in exactly one place at a time (laptop or Nemo), commit, push, then `git pull` on the other side before running anything there - this project got bitten once by IQ-TREE's checkpoint system refusing to redo a run after the input dataset changed under the same output prefix (needs `REDO=1`, not `--redo-tree`/`--undo`, when that happens).
