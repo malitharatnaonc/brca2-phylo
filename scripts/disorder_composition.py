@@ -39,7 +39,7 @@ def longest_disordered_stretch_fraction(scores, threshold=0.5, min_len=30):
             run_len = 0
     if run_len >= min_len:
         total_long_run_residues += run_len
-    return total_long_run_residues / len(scores) if scores else 0.0
+    return total_long_run_residues / len(scores) if len(scores) else 0.0
 
 
 def compute_metrics(record) -> dict:
