@@ -28,11 +28,39 @@ rule brc_repeat_scan:
         python scripts/count_brc_repeats.py results/metrics/brc_scan.domtbl {output}
         """
 
+rule resolve_taxonomy:
+    # UniRef90 `Tax=` labels are cluster LCAs, not the representative's
+    # species - look up the real organism per homolog (REST calls, laptop).
+    input:
+        "data/processed/homologs_filtered.tsv"
+    output:
+        "data/processed/homolog_taxonomy.tsv"
+    script:
+        "../../scripts/resolve_taxonomy.py"
+
+rule dedup_species:
+    # Drops same-species duplicates revealed by resolve_taxonomy and prunes
+    # them from the existing trees (writes *.dedup.* alongside, originals
+    # untouched) - avoids re-running IQ-TREE.
+    input:
+        tax="data/processed/homolog_taxonomy.tsv",
+        filtered="data/processed/homologs_filtered.tsv",
+        treefile="results/tree/homologs.treefile",
+        contree="results/tree/homologs.contree"
+    output:
+        dedup="data/processed/species_dedup.tsv",
+        treefile="results/tree/homologs.dedup.treefile",
+        contree="results/tree/homologs.dedup.contree"
+    shell:
+        "python scripts/dedup_species.py {input.tax} {input.filtered} {output.dedup} "
+        "{input.treefile} {input.contree}"
+
 rule merge_sequence_metrics:
     input:
         disorder="results/metrics/disorder_composition.tsv",
         brc="results/metrics/brc_repeat_counts.tsv",
-        tax="data/processed/hits_with_taxonomy.tsv"
+        tax="data/processed/homolog_taxonomy.tsv",
+        dedup="data/processed/species_dedup.tsv"
     output:
         "results/metrics/homolog_metrics.tsv"
     script:
