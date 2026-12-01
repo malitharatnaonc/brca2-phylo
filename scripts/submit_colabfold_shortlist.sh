@@ -14,7 +14,10 @@
 # Time limits come from the 1 Dec 2026 pilot (A100-80GB, 3 recycles, per
 # model): ~1.5 min at ~900 aa, 14 min at 2391 aa, 32 min at 3418 aa (human
 # fits with unified memory). Scaled to NUM_MODELS=5 and the longest sequence
-# per tier (3901 aa) with ~2x headroom.
+# per tier (3901 aa) with ~2x headroom. Peak host memory (seff): 21 GB at
+# 965 aa, 29 GB at 2391 aa, 39 GB at 3418 aa. Pair activations grow ~L^2 and
+# beyond the GPU's 80 GB the overflow lands in host RAM (unified memory), so
+# the long tier keeps extra headroom for the 3901 aa task.
 #
 # MAX_PARALLEL caps concurrently running tasks per tier (ga100 is open
 # access - be a good neighbour).
@@ -40,8 +43,8 @@ fi
 resources() {  # tier -> "time mem"
   case "$1" in
     short) echo "06:00:00 64G" ;;
-    mid) echo "06:00:00 128G" ;;
-    long) echo "12:00:00 256G" ;;
+    mid) echo "06:00:00 64G" ;;
+    long) echo "12:00:00 128G" ;;
   esac
 }
 
