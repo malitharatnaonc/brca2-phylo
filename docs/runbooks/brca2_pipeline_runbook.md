@@ -256,11 +256,16 @@ this up) has full context without re-deriving it. Pipeline stages, in order:
 - **Merged metrics**: `results/metrics/homolog_metrics.tsv`, 1594 homologs (resolved taxonomy, dedup applied). Open issue: `merge_metrics.py` fills missing `frac_disorder_long_stretch` with 0 (most favourable), inflating `seq_amenability_z` for the 118 X-containing sequences.
 - **AFDB lookup**: `afdb_lookup.py` hardened (explicit per-accession status, retries, resumable cache in `data/external/afdb_hits_lookup_status.tsv`, refuses to write the fasta if anything errored; also fixed `mean_plddt` - the API field is now `globalMetricValue`). Result for the 1594: 519 covered, 748 not in AFDB, 327 UniParc-only (`UPI...`, AFDB can't have them) -> **1075 in `needs_prediction.fasta`**.
 
+- **Foldedness screen** (1 Dec): metapredict's sequence-based AF2-pLDDT predictor for all 1594 homologs (`scripts/foldedness_metrics.py`), calibrated on 517 exact-sequence AFDB models: global foldedness r=0.72-0.80 (usable to rule homologs out), disorder placement r~0.2 (not usable). Figures in `results/figures/`.
+- **Closeness/completeness** (1 Dec): `scripts/human_similarity.py` (local alignments + shuffle Z-scores; profile-hit region coverage), `scripts/rank_candidates.py` -> `results/metrics/candidates.tsv` (completeness classes, likely-truncated flag, Pareto front, `highlight_no`). Key finding: no full-length vertebrate BRCA2 has >33% of residues confident; the compact complete homologs are insects/plants/fungi at 34-40% DBD identity. `scripts/domain_map.py` maps human domains through the MSA (`results/metrics/domain_mapping.tsv`). Highlights 11/12 (turtle, marmot) lack the PALB2-binding region - likely N-terminally truncated gene models.
+
 ### Immediate next steps
-1. **Decide the stage-5 strategy before submitting anything** - 1075 sequences / ~2.6M residues is far beyond the "low hundreds" the direct-ColabFold plan assumed, and ~500 are >2700 aa (AFDB's single-model limit; at/over A100-80GB ColabFold limits). Options: predict core domains only (`CORE_DOMAINS` regions), predict a shortlist ranked by sequence metrics, or overlapping fragments.
-2. Then stage 5 (Nemo, GPU): ColabFold per that decision.
-3. Then stage 6 (laptop): final merge + the tree-with-metrics visualization in `notebooks/analysis.py` (point it at `results/tree/homologs.dedup.treefile`).
-4. Note `results/msa/` is empty on the laptop - the alignment only exists on Nemo. If it's needed locally, rsync it and drop the 55 ids in `data/processed/species_dedup.tsv` (`keep == False`).
+1. **ColabFold shortlist (stage 5, decided)**: 45 homologs (`scripts/build_colabfold_shortlist.py` -> `data/processed/colabfold_shortlist/`: shortlist.tsv with reasons, 27 chunk fastas, manifest.tsv) in three length tiers - short <=2000 aa (24, 4 per task), mid <=2700 (7), long >2700 (14, incl. human as reference; unified memory, may fail).
+   - rsync `data/processed/colabfold_shortlist/` to Nemo (gitignored).
+   - Pre-flight on Nemo: GPU node can reach the ColabFold MSA server: `srun -p ga100 --gres=gpu:1 --time=00:05:00 curl -sS -m 20 -o /dev/null -w "%{http_code}\n" https://api.colabfold.com` (any HTTP code = reachable; `000`/timeout = blocked -> needs local MSAs via `colabfold_search`, not set up).
+   - `MODE=pilot bash scripts/submit_colabfold_shortlist.sh` (3 tasks, 1 model: shortest chunk, median mid, human), then `seff` each to size the full run; then `MODE=full`.
+   - Outputs: `results/structures/colabfold_shortlist/<chunk>/`. A parser for pLDDT/PAE (packing) metrics still to write - do it against the pilot's real output files.
+2. Then stage 6 (laptop): final merge + the tree-with-metrics visualization in `notebooks/analysis.py` (point it at `results/tree/homologs.dedup.treefile`).
 
 ### Environment gotchas worth knowing
 - **This Mac (arm64) needs `KMP_DUPLICATE_LIB_OK=TRUE OMP_NUM_THREADS=1`** for anything touching `metapredict`/`torch` - a genuine OpenMP runtime conflict (two copies of `libomp.dylib` loaded), not fixable by reinstalling, single-threading avoids the race entirely.
