@@ -77,3 +77,23 @@ close together for per-box labels, and their coordinates are in
 `results/metrics/domain_mapping.tsv`.
 
 Script: `scripts/domain_map.py`.
+
+## domains_tradeoff — foldedness vs closeness to human, per domain
+
+As candidates_tradeoff, with x = identity to human over each BRCA2 domain
+(from the MSA domain mapping) instead of the DBD local alignment.
+**a**, PALB2-binding region; **b**, BRC repeats (mean identity over the
+repeats mapped in that homolog); **c–f**, DBD subdomains (helical, OB1,
+OB2 + tower, OB3); **g**, TR2 (C-terminal RAD51-binding); **h**, the whole
+DBD (helical to OB3, pooled over aligned positions; MSA-based, so it
+differs slightly from the local-alignment DBD identity in
+candidates_tradeoff). A homolog appears in a panel only where the domain is
+mapped (≥ 50 % of the human domain's alignment columns occupied); *n*,
+homologs shown. y, whole-protein fraction of residues with pLDDT ≥ 70 (AFDB
+model where available, otherwise predicted). Colours and filled/open
+markers as in candidates_tradeoff; ringed and numbered, Pareto-front
+homologs (numbering shared by all figures); diamond, human BRCA2.
+Identities over the short motifs (PALB2-binding ~30 aa, BRC repeats ~35 aa)
+rest on few residues and are indicative only.
+
+Script: `scripts/plot_domain_tradeoff.py`.
