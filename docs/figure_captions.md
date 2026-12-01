@@ -1,0 +1,79 @@
+# Figure legends (drafts)
+
+The figures carry no titles or footnotes (journal style); the explanatory
+text that used to sit inside them is here. Each figure is written to
+`results/figures/` as a 600 dpi PNG and a vector PDF with editable Arial
+text. Shared style: `scripts/plot_style.py`. Numbers quoted below are from
+the 1 Dec 2026 run; re-check them if the inputs change.
+
+## plddt_calibration — sequence-predicted vs AlphaFold DB confidence
+
+Per-homolog confidence metrics from AlphaFold DB models (x) against the
+same metrics computed from metapredict's sequence-based pLDDT prediction
+(y), for the 517 homologs with an exact-sequence, full-length AFDB model.
+**a**, mean pLDDT. **b**, fraction of residues with pLDDT ≥ 70.
+**c**, fraction confident within the core (first to last residue where
+the pLDDT, smoothed over a centred 15-residue window, reaches 70; i.e.
+after trimming disordered termini). **d**, residues in internal disordered
+runs (stretches of ≥ 30 residues inside the core with smoothed pLDDT
+< 50). Dashed line, y = x; *r*, Pearson correlation. The "how much
+is folded" metrics (a, b) agree well enough to triage; the "where is the
+disorder" metrics (c, d) do not, and need real models.
+
+Script: `scripts/plot_foldedness.py`.
+
+## foldedness_overview — how folded is each homolog?
+
+Fraction of residues with pLDDT ≥ 70 against sequence length for all
+1594 homologs: blue, real AF2 values (AFDB model); grey, predicted from
+sequence (no AFDB model). Dashed line, the triage cutoff (0.454). Human
+BRCA2 (P51587) circled.
+
+Script: `scripts/plot_foldedness.py`.
+
+## candidates_tradeoff — foldedness vs closeness to human
+
+Each homolog's fraction of confident residues (AFDB model where available,
+otherwise predicted) against its identity to the human BRCA2 DNA-binding
+domain (DBD; local alignment, counted only where the alignment is
+unambiguous, shuffle Z > 10). Filled markers, AFDB model; open, predicted
+from sequence. Colour, completeness class: *complete* = DBD ≥ 70 % covered,
+at least one BRC repeat and not likely truncated (< 60 % of the clade's
+median length, or no initial Met). Dashed line, Pareto front of complete
+homologs (none of them is both more folded and closer to human). Front
+points below 90 % DBD identity are numbered and listed at right; this
+numbering is shared by all figures. 138 homologs without an unambiguous
+DBD alignment are not shown.
+
+Script: `scripts/rank_candidates.py`.
+
+## tree_candidates — where the candidates sit in the tree
+
+Species-deduplicated IQ-TREE maximum-likelihood tree of the BRCA2 homologs,
+midpoint-rooted for display only (the ML tree is unrooted). Rings, inner to
+outer: clade; fraction of residues confident (AFDB model where available,
+otherwise predicted); identity to the human DBD (light grey, no unambiguous
+DBD alignment). Numbered callouts mark the Pareto-front homologs (numbers
+as in candidates_tradeoff); H, human BRCA2.
+
+Script: `scripts/plot_tree.py`.
+
+## domains_with_brc / domains_without_brc — domain architecture vs human
+
+Human BRCA2 domains mapped onto each highlighted homolog through the MAFFT
+multiple sequence alignment. A domain is drawn where ≥ 50 % of the
+alignment columns holding the human domain are occupied in the homolog.
+Above each box, percent identity to human over the domain; below, its
+first and last residue in the homolog's own numbering. Sequences are
+aligned at their C-termini; numbers at right are lengths (aa). Human
+domain boundaries (P51587): PALB2-binding 10–40; BRC1–8 (Pfam); helical
+2479–2667, OB1 2670–2803, OB2 + tower 2809–3048, OB3 3052–3190 (from the
+BRCA2–DSS1–ssDNA structure, approximate); TR2 (C-terminal RAD51 binding)
+3265–3330. Faded boxes: a short motif (BRC repeat or PALB2-binding) mapped
+at < 25 % identity, so its position is uncertain. *With BRC* only: BRC
+repeats drawn at their mapped positions, with per-repeat identity to human
+at right (–, repeat not present); in compact homologs the repeats are too
+close together for per-box labels, and their coordinates are in
+`results/metrics/domain_mapping.tsv`.
+
+Script: `scripts/domain_map.py`.

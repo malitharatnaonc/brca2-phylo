@@ -13,8 +13,6 @@ Usage:
 """
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -22,14 +20,11 @@ from Bio import Phylo
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Patch, Wedge
 
-INK, INK_2, BRANCH = "#0b0b0b", "#52514e", "#9a9993"
-CLADES = [  # fixed order, validated palette slots 1-5
-    ("Vertebrates", "#2a78d6"),
-    ("Invertebrates", "#eb6834"),
-    ("Fungi", "#1baf7a"),
-    ("Plants", "#eda100"),
-    ("Other eukaryotes", "#e87ba4"),
-]
+import plot_style as ps
+
+INK, INK_2, BRANCH = ps.INK, ps.INK_2, "#9a9993"
+CLADES = list(zip(  # fixed order, validated palette slots 1-5
+    ["Vertebrates", "Invertebrates", "Fungi", "Plants", "Other eukaryotes"], ps.PALETTE))
 NO_DATA = "#ecebe7"
 BLUES = LinearSegmentedColormap.from_list("blues", ["#cde2fb", "#3987e5", "#0d366b"])
 GREYS = LinearSegmentedColormap.from_list("greys", ["#f0efec", "#898781", "#2b2a27"])
@@ -85,7 +80,9 @@ def main(tree_path, cand_path, out_path):
     angle, radius = layout(tree)
     rmax = max(radius.values())
 
-    fig, ax = plt.subplots(figsize=(11, 11))
+    ps.apply()
+    fig = plt.figure(figsize=(ps.DOUBLE, ps.DOUBLE * 0.78))
+    ax = fig.add_axes([0.25, 0.0, 0.75, 1.0])
     ax.set_aspect("equal")
     ax.axis("off")
 
@@ -95,9 +92,9 @@ def main(tree_path, cand_path, out_path):
         r = radius[clade]
         child_angles = [angle[c] for c in clade.clades]
         arc = np.linspace(min(child_angles), max(child_angles), 40)
-        polar(ax, arc, np.full_like(arc, r), color=BRANCH, lw=0.35)
+        polar(ax, arc, np.full_like(arc, r), color=BRANCH, lw=0.25)
         for c in clade.clades:
-            polar(ax, np.array([angle[c]] * 2), np.array([r, radius[c]]), color=BRANCH, lw=0.35)
+            polar(ax, np.array([angle[c]] * 2), np.array([r, radius[c]]), color=BRANCH, lw=0.25)
 
     tips = tree.get_terminals()
     width = 360 / len(tips)
@@ -115,21 +112,6 @@ def main(tree_path, cand_path, out_path):
             ax.add_patch(Wedge((0, 0), (r0 + dr) * rmax, a - width / 2, a + width / 2,
                                width=dr * rmax, facecolor=colour, edgecolor="none"))
 
-    # Direct clade labels (some clade colours are low-contrast on white).
-    names = [clade_of(cand.loc[t.name, "lineage"]) for t in tips]
-    i = 0
-    while i < len(tips):
-        j = i
-        while j + 1 < len(tips) and names[j + 1] == names[i]:
-            j += 1
-        if j - i >= 40:
-            mid = (angle[tips[i]] + angle[tips[j]]) / 2
-            r = 1.25 * rmax
-            ax.text(r * np.cos(mid), r * np.sin(mid), names[i], fontsize=8, color=INK,
-                    ha="center", va="center", rotation=np.degrees(mid) - 90
-                    if np.sin(mid) >= 0 else np.degrees(mid) + 90)
-        i = j + 1
-
     # Highlighted homologs: numbered callouts outside the rings.
     marks = [(angle[t], int(cand.loc[t.name, "highlight_no"])) for t in tips
              if pd.notna(cand.loc[t.name, "highlight_no"])]
@@ -140,40 +122,51 @@ def main(tree_path, cand_path, out_path):
     for (a, label), la in zip(marks, label_angles):
         r_tip, r_lab = 1.205 * rmax, 1.36 * rmax
         ax.plot([r_tip * np.cos(a), r_lab * 0.97 * np.cos(la)],
-                [r_tip * np.sin(a), r_lab * 0.97 * np.sin(la)], color=INK, lw=0.6)
-        ax.scatter([r_tip * np.cos(a)], [r_tip * np.sin(a)], s=10, color=INK, zorder=5)
-        ax.text(r_lab * np.cos(la), r_lab * np.sin(la), str(label), fontsize=9,
+                [r_tip * np.sin(a), r_lab * 0.97 * np.sin(la)], color=INK, lw=0.4)
+        ax.scatter([r_tip * np.cos(a)], [r_tip * np.sin(a)], s=3, color=INK, zorder=5, linewidths=0)
+        ax.text(r_lab * np.cos(la), r_lab * np.sin(la), str(label), fontsize=ps.SMALL,
                 fontweight="bold", color=INK, ha="center", va="center")
 
+    # Left column: numbered key, clade legend, ring colour scales.
     key = cand[cand["highlight_no"].notna()].sort_values("highlight_no")
-    lines = [f"{int(r.highlight_no):>2}  {r.species_name}" for r in key.itertuples()]
-    lines.append(" H  Homo sapiens")
-    fig.text(0.02, 0.98, "Highlighted homologs\n(numbers as in candidates_tradeoff.png)",
-             fontsize=8.5, fontweight="bold", va="top", color=INK)
-    fig.text(0.02, 0.93, "\n".join(lines), fontsize=7.5, va="top", family="monospace", color=INK)
+    entries = [(str(int(r.highlight_no)), r.species_name) for r in key.itertuples()]
+    entries.append(("H", "Homo sapiens"))
+    top, step = 0.97, 0.026
+    fig.text(0.01, top, "Pareto-front homologs", fontweight="bold", va="top")
+    for k, (no, name) in enumerate(entries):
+        y = top - 0.035 - k * step
+        fig.text(0.025, y, no, fontweight="bold", ha="right", va="top", fontsize=ps.SMALL)
+        fig.text(0.035, y, name, style="italic", va="top", fontsize=ps.SMALL)
 
-    handles = [Patch(color=c, label=n) for n, c in CLADES]
-    fig.legend(handles=handles, loc="upper right", frameon=False, fontsize=8,
-               title="Rings, inside → out:\nclade, foldedness, DBD identity\n\nClade",
-               title_fontsize=8.5)
-
-    for k, (cmap, title) in enumerate([(BLUES, "Foldedness (fraction confident)"),
-                                       (GREYS, "Identity to human DBD")]):
-        cax = fig.add_axes([0.72, 0.09 - 0.045 * k, 0.22, 0.012])
+    y = top - 0.035 - len(entries) * step - 0.03
+    fig.text(0.01, y, "Rings (inner to outer)", fontweight="bold", va="top")
+    fig.text(0.01, y - 0.033, "Clade", va="top", fontsize=ps.SMALL)
+    fig.legend(handles=[Patch(color=c, label=n) for n, c in CLADES], loc="upper left",
+               bbox_to_anchor=(0.005, y - 0.05), fontsize=ps.SMALL, handlelength=1.0,
+               handleheight=0.8)
+    y -= 0.05 + len(CLADES) * 0.026 - 0.01
+    for cmap, title, ticks in [(BLUES, "Fraction confident", ["0", "0.5", "1"]),
+                               (GREYS, "DBD identity to human (%)", ["0", "50", "100"])]:
+        fig.text(0.01, y, title, va="top", fontsize=ps.SMALL)
+        cax = fig.add_axes([0.012, y - 0.05, 0.17, 0.012])
         cb = fig.colorbar(plt.cm.ScalarMappable(cmap=cmap), cax=cax, orientation="horizontal")
         cb.set_ticks([0, 0.5, 1])
-        cb.set_ticklabels(["0", "0.5", "1"] if k == 0 else ["0%", "50%", "100%"])
-        cb.ax.tick_params(labelsize=7, colors=INK_2)
+        cb.set_ticklabels(ticks)
+        cb.ax.tick_params(labelsize=ps.TINY, width=0.5, length=2, pad=1)
         cb.outline.set_visible(False)
-        cax.set_title(title, fontsize=7.5, color=INK, loc="left")
-    fig.text(0.02, 0.02, f"{len(tips)} homologs, species-deduplicated IQ-TREE ML tree, "
-             "midpoint-rooted for display. Light grey in the identity ring: no unambiguous "
-             "DBD alignment.", fontsize=7, color=INK_2)
+        y -= 0.1
+    nd = fig.add_axes([0.012, y - 0.012, 0.012, 0.012])
+    nd.set_facecolor(NO_DATA)
+    nd.set_xticks([])
+    nd.set_yticks([])
+    for sp in nd.spines.values():
+        sp.set_visible(False)
+    fig.text(0.03, y - 0.006, "No unambiguous DBD alignment", va="center", fontsize=ps.TINY)
 
     lim = 1.45 * rmax
     ax.set_xlim(-lim, lim)
     ax.set_ylim(-lim, lim)
-    fig.savefig(out_path, dpi=200, bbox_inches="tight", facecolor="white")
+    ps.save(fig, out_path)
     print(f"Tree figure -> {out_path}")
 
 

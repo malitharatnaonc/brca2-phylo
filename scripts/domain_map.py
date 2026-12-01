@@ -23,13 +23,13 @@ Usage:
 """
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from Bio import SeqIO
 from matplotlib.colors import LinearSegmentedColormap
+
+import plot_style as ps
 
 HUMAN = "P51587"
 MIN_COVERAGE = 0.5
@@ -50,11 +50,10 @@ DOMAINS = (
        ("OB3", "OB3", 3052, 3190),
        ("TR2 (C-term RAD51)", "TR2", 3265, 3330)]
 )
-GROUP_COLOURS = {  # fixed palette order, N- to C-terminal
-    "PALB2-binding": "#2a78d6", "BRC repeats": "#eb6834", "Helical": "#1baf7a",
-    "OB1": "#eda100", "OB2 + tower": "#e87ba4", "OB3": "#008300", "TR2": "#6250d6",
-}
-INK, INK_2 = "#0b0b0b", "#52514e"
+GROUP_COLOURS = dict(zip(  # fixed palette order, N- to C-terminal
+    ["PALB2-binding", "BRC repeats", "Helical", "OB1", "OB2 + tower", "OB3", "TR2"],
+    ps.PALETTE))
+INK, INK_2 = ps.INK, ps.INK_2
 IDENTITY_CMAP = LinearSegmentedColormap.from_list("identity", ["#cde2fb", "#3987e5", "#0d366b"])
 
 
@@ -87,12 +86,32 @@ def map_domains(rows: dict[str, str]) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+def spread(xs: list[float], min_gap: float) -> list[float]:
+    """Nudge sorted label positions apart (symmetrically) so neighbours are
+    at least min_gap apart; labels stay as close to their boxes as possible."""
+    out = list(xs)
+    for _ in range(100):
+        moved = False
+        for i in range(1, len(out)):
+            if out[i] - out[i - 1] < min_gap - 1e-9:
+                mid = (out[i] + out[i - 1]) / 2
+                out[i - 1], out[i] = mid - min_gap / 2, mid + min_gap / 2
+                moved = True
+        if not moved:
+            break
+    return out
+
+
 def plot(mapping: pd.DataFrame, cand: pd.DataFrame, rows: dict[str, str], out_path: str,
          show_brc: bool):
     """show_brc=True draws each BRC repeat at its mapped position and adds a
     B1-B8 identity grid at the right of every row (in compact homologs the
     repeats sit too close together for per-box labels; exact coordinates are
-    in the mapping table). False leaves the BRC repeats out entirely."""
+    in the mapping table). False leaves the BRC repeats out entirely.
+
+    Laid out in physical units at double-column width: x in residues, y in
+    inches, with fixed inch widths for the name column, length column and
+    BRC grid, so label spacing holds whatever the sequence lengths."""
     chosen = cand[cand["highlight_no"].notna()].sort_values("highlight_no")
     order = [HUMAN] + chosen["uniprot_id"].tolist()
     info = cand.set_index("uniprot_id")
@@ -102,93 +121,107 @@ def plot(mapping: pd.DataFrame, cand: pd.DataFrame, rows: dict[str, str], out_pa
     if bad:
         sys.exit(f"MSA sequence lengths differ from homologs_filtered.fasta (msa, fasta): {bad}")
     max_len = max(lengths.values())
-
-    row_h = 1.25 if show_brc else 1.0
     if not show_brc:
         mapping = mapping[mapping["group"] != "BRC repeats"]
-    grid_x0, cell_w = max_len * 0.17, max_len * 0.075
-    right = grid_x0 + 8 * cell_w + max_len * 0.02 if show_brc else max_len * 0.09
-    fig, ax = plt.subplots(figsize=(17 + (5 if show_brc else 0), 1.05 * row_h * len(order) + 1.6))
-    name_x = -max_len * 1.33
-    ax.set_xlim(name_x, right)
-    ax.set_ylim(-(len(order) - 0.4) * row_h, 1.25)
+
+    ps.apply()
+    width = ps.DOUBLE
+    name_w, len_w, cell_w = 1.3, 0.32, 0.16          # inches
+    grid_w = 8 * cell_w + 0.05 if show_brc else 0.0
+    bars_w = width - name_w - len_w - grid_w
+    aa = max_len / bars_w                             # residues per inch
+    row_h, header_h, bar_h = 0.42, 1.0 if show_brc else 0.85, 0.09
+    height = header_h + row_h * len(order)
+
+    fig = plt.figure(figsize=(width, height))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(-(name_w + bars_w) * aa, (len_w + grid_w) * aa)
+    ax.set_ylim(-row_h * len(order) + 0.12, header_h)
     ax.axis("off")
+    name_x = -(name_w + bars_w) * aa
+    grid_x0 = (len_w + 0.05) * aa
 
     for i, acc in enumerate(order):
         y = -i * row_h
         L = lengths[acc]
-        x0 = -L  # C-termini aligned at x = 0, as in the reference figure
-        ax.plot([x0, 0], [y, y], color=INK, lw=2.2, solid_capstyle="butt", zorder=1)
+        x0 = -L  # C-termini aligned at x = 0
+        ax.plot([x0, 0], [y, y], color=INK, lw=1.0, solid_capstyle="butt", zorder=1)
         name = info.loc[acc, "species_name"]
-        no = "H" if acc == HUMAN else int(info.loc[acc, "highlight_no"])
-        ax.text(name_x, y + 0.12, f"{no}  {name}", fontsize=9, style="italic",
-                color=INK, ha="left", va="center")
-        ax.text(name_x, y - 0.12, f"{info.loc[acc, 'kingdom']}, "
-                f"DBD id {100 * info.loc[acc, 'closeness_dbd']:.0f}%",
-                fontsize=7, color=INK_2, ha="left", va="center")
-        ax.text(max_len * 0.012, y, f"{L}", fontsize=10, color=INK, va="center")
+        no = "H" if acc == HUMAN else str(int(info.loc[acc, "highlight_no"]))
+        ax.text(name_x + 0.13 * aa, y + 0.045, no, fontweight="bold", fontsize=ps.SMALL,
+                ha="right", va="center")
+        ax.text(name_x + 0.18 * aa, y + 0.045, name, style="italic", fontsize=ps.SMALL,
+                va="center")
+        ax.text(name_x + 0.18 * aa, y - 0.06, f"{info.loc[acc, 'kingdom']} · "
+                f"DBD {100 * info.loc[acc, 'closeness_dbd']:.0f}% identity",
+                fontsize=ps.TINY, color=INK_2, va="center")
+        ax.text(0.06 * aa, y, f"{L}", fontsize=ps.SMALL, va="center")
 
         d = mapping[(mapping["uniprot_id"] == acc) & (mapping["coverage"] >= MIN_COVERAGE)]
+        labelled = d[d["group"] != "BRC repeats"].sort_values("start")
+        label_x = dict(zip(labelled["domain"], spread(
+            (x0 + (labelled["start"] + labelled["end"]) / 2).tolist(), 0.2 * aa)))
         for r in d.itertuples():
             faint = r.group in SHORT_MOTIFS and r.identity < SHORT_MOTIF_FAINT_BELOW
-            ax.add_patch(plt.Rectangle((x0 + r.start - 1, y - 0.17), r.end - r.start + 1, 0.34,
-                                       facecolor=GROUP_COLOURS[r.group], edgecolor="white",
-                                       lw=0.4, zorder=2, alpha=0.3 if faint else 1.0))
+            ax.add_patch(plt.Rectangle((x0 + r.start - 1, y - bar_h / 2), r.end - r.start + 1,
+                                       bar_h, facecolor=GROUP_COLOURS[r.group],
+                                       edgecolor="white", lw=0.3, zorder=2,
+                                       alpha=0.3 if faint else 1.0))
             mid = x0 + (r.start + r.end) / 2
             if r.group == "BRC repeats":
                 if acc == HUMAN:
                     k = int(r.domain.removeprefix("BRC"))
-                    ax.text(mid, y + 0.22 + 0.16 * (k % 2), f"B{k}", fontsize=6.5, color=INK,
-                            ha="center", va="bottom")
+                    ax.text(mid, y + bar_h / 2 + 0.02 + 0.07 * (k % 2), f"B{k}",
+                            fontsize=ps.TINY, ha="center", va="bottom")
                 continue
+            lx = label_x[r.domain]
             if acc != HUMAN:
-                ax.text(mid, y + 0.22, f"{100 * r.identity:.0f}%", fontsize=6.5, color=INK,
-                        ha="center", va="bottom")
-            ax.text(mid, y - 0.22, f"{int(r.start)}–{int(r.end)}", fontsize=5.5, color=INK_2,
-                    ha="right", va="top", rotation=40, rotation_mode="anchor")
+                ax.text(lx, y + bar_h / 2 + 0.015, f"{100 * r.identity:.0f}%",
+                        fontsize=ps.TINY, ha="center", va="bottom")
+            ax.text(lx, y - bar_h / 2 - 0.015, f"{int(r.start)}\n{int(r.end)}",
+                    fontsize=ps.TINY, color=INK_2, ha="center", va="top", linespacing=0.95)
 
         if show_brc:
             all_brc = mapping[(mapping["uniprot_id"] == acc) & (mapping["group"] == "BRC repeats")]
             for k in range(1, 9):
                 r = all_brc[all_brc["domain"] == f"BRC{k}"].iloc[0]
-                cx = grid_x0 + (k - 1) * cell_w
+                cx = grid_x0 + (k - 1) * cell_w * aa
                 present = r["coverage"] >= MIN_COVERAGE
                 ident = r["identity"] if present else np.nan
                 face = IDENTITY_CMAP(ident) if present else "white"
-                ax.add_patch(plt.Rectangle((cx, y - 0.2), cell_w * 0.94, 0.4, facecolor=face,
-                                           edgecolor=INK_2 if not present else "white", lw=0.5,
+                ax.add_patch(plt.Rectangle((cx, y - 0.075), cell_w * aa * 0.92, 0.15,
+                                           facecolor=face, lw=0.4,
+                                           edgecolor=INK_2 if not present else "white",
                                            alpha=0.35 if present and ident < SHORT_MOTIF_FAINT_BELOW
                                            else 1.0))
                 text = f"{100 * ident:.0f}" if present else "–"
                 dark = present and ident >= 0.55
-                ax.text(cx + cell_w * 0.47, y, text, fontsize=7, ha="center", va="center",
-                        color="white" if dark else INK)
+                ax.text(cx + cell_w * aa * 0.46, y, text, fontsize=ps.TINY, ha="center",
+                        va="center", color="white" if dark else INK)
 
     # Domain names above the human row (direct labels; colours alone aren't enough).
     h = mapping[mapping["uniprot_id"] == HUMAN]
     L = lengths[HUMAN]
+    label_y = 0.3 if show_brc else 0.16
     for group, colour in GROUP_COLOURS.items():
         g = h[h["group"] == group]
         if g.empty:
             continue
         mid = -L + (g["start"].min() + g["end"].max()) / 2
-        ax.text(mid, 0.62, group, fontsize=8.5, color=INK, ha="left", va="bottom",
-                rotation=30, rotation_mode="anchor")
-        ax.plot([mid, mid], [0.4, 0.58], color=colour, lw=2)
+        ax.plot([mid, mid], [label_y - 0.06, label_y], color=colour, lw=1.2,
+                solid_capstyle="butt")
+        ax.text(mid, label_y + 0.03, group, fontsize=ps.SMALL, ha="left", va="center",
+                rotation=55, rotation_mode="anchor")
+    ax.text(0.06 * aa, label_y + 0.03, "Length (aa)", fontsize=ps.SMALL, ha="left",
+            va="center", rotation=55, rotation_mode="anchor")
 
     if show_brc:
         for k in range(1, 9):
-            ax.text(grid_x0 + (k - 0.53) * cell_w, 0.32, f"B{k}", fontsize=8, color=INK,
+            ax.text(grid_x0 + (k - 0.54) * cell_w * aa, 0.11, f"B{k}", fontsize=ps.TINY,
                     ha="center", va="bottom")
-        ax.text(grid_x0, 0.62, "BRC repeat identity to human (%)", fontsize=8.5, color=INK,
+        ax.text(grid_x0, 0.25, "BRC identity to human (%)", fontsize=ps.SMALL,
                 ha="left", va="bottom")
-
-    fig.text(0.01, 0.005, "Domains mapped from human BRCA2 (P51587) through the MAFFT MSA; "
-             f"drawn where ≥{100 * MIN_COVERAGE:.0f}% of the human domain's columns are "
-             "occupied. Percent = identity to human over the domain. C-termini aligned; "
-             "numbers right = length (aa). Faded: BRC/PALB2 motif mapped at <25% identity "
-             "(position uncertain). –: repeat not present.", fontsize=7, color=INK_2)
-    fig.savefig(out_path, dpi=200, bbox_inches="tight", facecolor="white")
+    ps.save(fig, out_path)
 
 
 if __name__ == "__main__":

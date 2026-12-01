@@ -15,82 +15,75 @@ Usage:
 import os
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 from scipy.stats import pearsonr
 
-BLUE = "#2a78d6"     # real AF2 (AFDB)
-GREY = "#8f8e88"     # predicted only
-INK = "#0b0b0b"
-INK_2 = "#52514e"
-GRID = "#e6e5e0"
+import plot_style as ps
 
-plt.rcParams.update({
-    "font.size": 9, "axes.edgecolor": INK_2, "axes.labelcolor": INK, "axes.titlesize": 9,
-    "xtick.color": INK_2, "ytick.color": INK_2, "axes.spines.top": False,
-    "axes.spines.right": False, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
-    "figure.facecolor": "white", "savefig.dpi": 200,
-})
+BLUE = ps.PALETTE[0]  # real AF2 (AFDB)
+GREY = ps.INK_3       # predicted only
 
 PANELS = [
     ("mean_plddt", "Mean pLDDT"),
-    ("frac_confident", "Fraction confident (pLDDT ≥ 70)"),
-    ("core_frac_confident", "Core: fraction confident"),
+    ("frac_confident", "Fraction confident"),
+    ("core_frac_confident", "Core fraction confident"),
     ("internal_disordered_residues", "Internal disordered residues"),
 ]
 
 
 def calibration(pred, afdb, out_path):
     m = afdb.merge(pred, on="uniprot_id", suffixes=("_afdb", "_pred"))
-    fig, axes = plt.subplots(2, 2, figsize=(7.2, 6.6))
-    for ax, (col, label) in zip(axes.flat, PANELS):
+    fig, axes = plt.subplots(2, 2, figsize=(ps.ONE_HALF, ps.ONE_HALF * 0.92))
+    for ax, letter, (col, label) in zip(axes.flat, "abcd", PANELS):
         x, y = m[f"{col}_afdb"], m[f"{col}_pred"]
         ok = x.notna() & y.notna()
-        ax.scatter(x[ok], y[ok], s=9, color=BLUE, alpha=0.45, linewidths=0)
+        ax.scatter(x[ok], y[ok], s=3, color=BLUE, alpha=0.4, linewidths=0, rasterized=True)
         lo, hi = min(x[ok].min(), y[ok].min()), max(x[ok].max(), y[ok].max())
-        ax.plot([lo, hi], [lo, hi], color=INK_2, lw=0.8, ls="--")
-        ax.set_title(f"{label}\nr = {pearsonr(x[ok], y[ok])[0]:.2f}  (n = {ok.sum()})", loc="left")
-        ax.set_xlabel("AlphaFold DB (real)")
-        ax.set_ylabel("metapredict (predicted)")
-    fig.suptitle("Predicted vs real AF2 confidence, homologs with an AFDB model",
-                 x=0.01, ha="left", fontsize=10, color=INK)
-    fig.tight_layout()
-    fig.savefig(out_path)
-    plt.close(fig)
+        pad = 0.03 * (hi - lo)
+        ax.plot([lo - pad, hi + pad], [lo - pad, hi + pad], color=ps.INK_2, lw=0.6, ls=(0, (3, 2)))
+        ax.set_xlim(lo - pad, hi + pad)
+        ax.set_ylim(lo - pad, hi + pad)
+        ax.set_aspect("equal")
+        ax.text(0.04, 0.96, f"$r$ = {pearsonr(x[ok], y[ok])[0]:.2f}\n$n$ = {ok.sum()}",
+                transform=ax.transAxes, va="top", ha="left", fontsize=ps.SMALL)
+        ax.set_xlabel(f"{label}, AFDB")
+        ax.set_ylabel(f"{label}, predicted")
+        ps.panel_label(ax, letter, x=-0.3)
+    fig.tight_layout(w_pad=1.5, h_pad=1.2)
+    ps.save(fig, out_path)
 
 
 def overview(pred, afdb, cutoff, out_path):
     real = afdb[["uniprot_id", "length", "frac_confident"]]
     only_pred = pred[~pred["uniprot_id"].isin(real["uniprot_id"])]
-    fig, ax = plt.subplots(figsize=(7.2, 4.4))
-    ax.scatter(only_pred["length"], only_pred["frac_confident"], s=9, color=GREY, alpha=0.5,
-               linewidths=0, label=f"Predicted only (n = {len(only_pred)})")
-    ax.scatter(real["length"], real["frac_confident"], s=9, color=BLUE, alpha=0.6,
-               linewidths=0, label=f"Real AF2 model, AFDB (n = {len(real)})")
-    ax.axhline(cutoff, color=INK_2, lw=0.8, ls="--")
+    fig, ax = plt.subplots(figsize=(ps.SINGLE, ps.SINGLE * 0.72))
+    ax.scatter(only_pred["length"], only_pred["frac_confident"], s=3, color=GREY, alpha=0.5,
+               linewidths=0, rasterized=True, label=f"Predicted only ($n$ = {len(only_pred)})")
+    ax.scatter(real["length"], real["frac_confident"], s=3, color=BLUE, alpha=0.6,
+               linewidths=0, rasterized=True, label=f"AFDB model ($n$ = {len(real)})")
+    ax.axhline(cutoff, color=ps.INK_2, lw=0.6, ls=(0, (3, 2)))
     n_pass = (only_pred["frac_confident"] >= cutoff).sum()
-    ax.text(ax.get_xlim()[1], cutoff, f"triage cutoff {cutoff:.2f}: {n_pass} predicted-only pass ",
-            ha="right", va="bottom", color=INK_2, fontsize=8)
+    ax.text(ax.get_xlim()[1], cutoff + 0.01, f"Triage cutoff ({n_pass} predicted-only pass)",
+            ha="right", va="bottom", color=ps.INK_2, fontsize=ps.TINY)
     human = pred[pred["uniprot_id"] == "P51587"].iloc[0]
-    ax.scatter([human["length"]], [human["frac_confident"]], s=40, facecolor="none",
-               edgecolor=INK, linewidths=1.2, zorder=3)
+    ax.scatter([human["length"]], [human["frac_confident"]], s=14, facecolor="none",
+               edgecolor=ps.INK, linewidths=0.8, zorder=3)
     ax.annotate("Human BRCA2", (human["length"], human["frac_confident"]),
-                xytext=(6, 6), textcoords="offset points", color=INK, fontsize=8)
+                xytext=(6, 10), textcoords="offset points", fontsize=ps.SMALL,
+                arrowprops=dict(arrowstyle="-", lw=0.5, color=ps.INK, shrinkA=0, shrinkB=3))
     ax.set_xlabel("Length (aa)")
     ax.set_ylabel("Fraction confident (pLDDT ≥ 70)")
-    ax.set_ylim(-0.02, 1.02)
-    ax.legend(loc="upper right", frameon=False)
-    ax.set_title("How folded is each homolog?", loc="left", fontsize=10, color=INK)
-    fig.tight_layout()
-    fig.savefig(out_path)
-    plt.close(fig)
+    ax.set_ylim(-0.03, 1.03)
+    ax.spines["left"].set_bounds(0, 1)
+    ax.legend(loc="upper right", markerscale=2.5)
+    ps.save(fig, out_path)
 
 
 if __name__ == "__main__":
     pred_path, afdb_path, cutoff, out_dir = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4]
     os.makedirs(out_dir, exist_ok=True)
+    ps.apply()
     pred = pd.read_csv(pred_path, sep="\t")
     afdb = pd.read_csv(afdb_path, sep="\t")
     calibration(pred, afdb, os.path.join(out_dir, "plddt_calibration.png"))

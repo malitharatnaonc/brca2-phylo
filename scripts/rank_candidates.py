@@ -32,11 +32,11 @@ Usage:
 """
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+import plot_style as ps
 
 MIN_Z = 10
 TRUNCATED_BELOW = 0.6
@@ -63,7 +63,6 @@ def clade_relative_length(df: pd.DataFrame) -> pd.Series:
                     if ";".join(lin[:d]) in medians), np.nan)
         out.append(length / med)
     return pd.Series(out, index=df.index)
-INK, INK_2, GRID = "#0b0b0b", "#52514e", "#e6e5e0"
 
 
 def build_table(metrics, pred, afdb, sim) -> pd.DataFrame:
@@ -104,67 +103,74 @@ def build_table(metrics, pred, afdb, sim) -> pd.DataFrame:
 
 
 def plot(df: pd.DataFrame, out_path: str):
-    plt.rcParams.update({
-        "font.size": 9, "axes.edgecolor": INK_2, "axes.labelcolor": INK,
-        "xtick.color": INK_2, "ytick.color": INK_2, "axes.spines.top": False,
-        "axes.spines.right": False, "axes.grid": True, "grid.color": GRID,
-        "grid.linewidth": 0.6, "savefig.dpi": 200,
-    })
-    fig, ax = plt.subplots(figsize=(11.5, 6.2))
-    fig.subplots_adjust(left=0.07, right=0.72, bottom=0.13, top=0.93)
+    from matplotlib.lines import Line2D
+    ps.apply()
+    fig = plt.figure(figsize=(ps.DOUBLE, ps.DOUBLE * 0.46))
+    ax = fig.add_axes([0.07, 0.11, 0.53, 0.86])
     shown = df[df["closeness_dbd"].notna()]
     for name, colour in CLASSES:
         sub = shown[shown["completeness"] == name]
         for source, filled in [("predicted", False), ("afdb", True)]:
             s = sub[sub["fold_source"] == source]
-            ax.scatter(100 * s["closeness_dbd"], s["fold_frac_confident"], s=14,
+            ax.scatter(100 * s["closeness_dbd"], s["fold_frac_confident"], s=6,
                        facecolor=colour if filled else "none", edgecolor=colour,
-                       linewidths=0.8, alpha=0.75 if name != "Partial/no DBD" else 0.45,
+                       linewidths=0.5, alpha=0.8 if name != "Partial/no DBD" else 0.45,
                        label=f"{name} ({len(sub)})" if source == "afdb" else None)
 
     front = df[df["pareto"]].sort_values("closeness_dbd")
-    ax.plot(100 * front["closeness_dbd"], front["fold_frac_confident"], color=INK_2,
-            lw=0.8, ls="--", zorder=2)
+    ax.plot(100 * front["closeness_dbd"], front["fold_frac_confident"], color=ps.INK_2,
+            lw=0.6, ls=(0, (3, 2)), zorder=2)
     # Numbered markers + a key beside the plot: front points sit too close
     # together for direct name labels. Near-human ones are summarised by the
     # human marker.
-    key = []
-    for _, r in df[df["highlight_no"].notna()].sort_values("highlight_no").iterrows():
-        i = r["highlight_no"]
+    hl = df[df["highlight_no"].notna()].sort_values("highlight_no")
+    # The low-identity end of the front is too dense for labels beside the
+    # points: fan those out into a column with leader lines (same order as
+    # the points, so leaders don't cross).
+    crowded = hl[hl["closeness_dbd"] < 0.45]
+    fan_y = dict(zip(crowded["highlight_no"],
+                     np.linspace(0.78, 0.40, len(crowded)) if len(crowded) else []))
+    for _, r in hl.iterrows():
+        xy = (100 * r["closeness_dbd"], r["fold_frac_confident"])
+        if r["highlight_no"] in fan_y:
+            ax.annotate(str(r["highlight_no"]), xy, xytext=(46, fan_y[r["highlight_no"]]),
+                        textcoords="data", fontsize=ps.TINY, fontweight="bold", va="center",
+                        arrowprops=dict(arrowstyle="-", lw=0.4, color=ps.INK_2,
+                                        shrinkA=2, shrinkB=1.5))
+        else:
+            ax.annotate(str(r["highlight_no"]), xy, xytext=(2.5, 2.5),
+                        textcoords="offset points", fontsize=ps.TINY, fontweight="bold")
+    x_no, x_name, top, step = 0.635, 0.655, 0.97, 0.064
+    fig.text(x_no, top, "Pareto-front homologs", fontweight="bold", va="top")
+    for k, (_, r) in enumerate(hl.iterrows()):
+        y = top - 0.06 - k * step
         name = r["species_name"] if isinstance(r["species_name"], str) else r["organism_name"]
-        src = "AF2" if r["fold_source"] == "afdb" else "pred."
-        key.append(f"{i:>2}  {name}\n      {r['length']} aa, {100 * r['closeness_dbd']:.0f}% DBD id, "
-                   f"{r['fold_frac_confident']:.2f} conf. ({src})")
-        ax.annotate(str(i), (100 * r["closeness_dbd"], r["fold_frac_confident"]),
-                    xytext=(4, 4), textcoords="offset points", fontsize=7.5,
-                    color=INK, fontweight="bold")
-    fig.text(0.735, 0.93, "Pareto front (complete homologs)", fontsize=8.5, color=INK,
-             va="top", fontweight="bold")
-    fig.text(0.735, 0.895, "\n".join(key), fontsize=7, color=INK, va="top",
-             family="monospace", linespacing=1.35)
+        src = "AFDB" if r["fold_source"] == "afdb" else "predicted"
+        fig.text(x_no + 0.012, y, str(r["highlight_no"]), fontweight="bold", ha="right",
+                 va="top", fontsize=ps.SMALL)
+        fig.text(x_name, y, name, style="italic", va="top", fontsize=ps.SMALL)
+        fig.text(x_name, y - 0.026, f"{r['length']} aa · {100 * r['closeness_dbd']:.0f}% DBD identity · "
+                 f"{r['fold_frac_confident']:.2f} confident ({src})", va="top",
+                 fontsize=ps.TINY, color=ps.INK_2)
 
     human = df[df["uniprot_id"] == "P51587"].iloc[0]
-    ax.scatter([100 * human["closeness_dbd"]], [human["fold_frac_confident"]], s=60,
-               facecolor="none", edgecolor=INK, linewidths=1.4, zorder=4)
+    ax.scatter([100 * human["closeness_dbd"]], [human["fold_frac_confident"]], s=22,
+               facecolor="none", edgecolor=ps.INK, linewidths=0.9, zorder=4)
     ax.annotate("Human BRCA2", (100 * human["closeness_dbd"], human["fold_frac_confident"]),
-                xytext=(-8, 8), textcoords="offset points", ha="right", fontsize=8, color=INK)
+                xytext=(0, -7), textcoords="offset points", ha="right", va="top",
+                fontsize=ps.SMALL)
 
     ax.set_xlabel("Identity to human BRCA2 DBD (%)")
-    ax.set_ylabel("Fraction of residues confident (pLDDT ≥ 70)")
-    ax.set_ylim(-0.02, 1.05)
+    ax.set_ylabel("Fraction confident (pLDDT ≥ 70)")
+    ax.set_ylim(-0.03, 1.05)
+    ax.spines["left"].set_bounds(0, 1)
     handles, labels = ax.get_legend_handles_labels()
-    from matplotlib.lines import Line2D
-    handles += [Line2D([], [], ls="", marker="o", mfc=INK_2, mec=INK_2, ms=4),
-                Line2D([], [], ls="", marker="o", mfc="none", mec=INK_2, ms=4),
-                Line2D([], [], color=INK_2, lw=0.8, ls="--")]
-    labels += ["Real AF2 model (AFDB)", "Predicted from sequence", "Best trade-off (Pareto front)"]
-    ax.legend(handles, labels, loc="upper right", frameon=False, fontsize=7.5)
-    n_hidden = df["closeness_dbd"].isna().sum()
-    ax.set_title("Foldedness vs closeness to human, all homologs", loc="left", fontsize=10, color=INK)
-    ax.text(0, -0.13, f"{n_hidden} homologs without an unambiguous DBD alignment (Z ≤ {MIN_Z}) not shown.",
-            transform=ax.transAxes, fontsize=7, color=INK_2)
-    fig.savefig(out_path)
-    plt.close(fig)
+    handles += [Line2D([], [], ls="", marker="o", mfc=ps.INK_2, mec=ps.INK_2, ms=3),
+                Line2D([], [], ls="", marker="o", mfc="none", mec=ps.INK_2, ms=3, mew=0.6),
+                Line2D([], [], color=ps.INK_2, lw=0.6, ls=(0, (3, 2)))]
+    labels += ["AFDB model", "Predicted from sequence", "Pareto front"]
+    ax.legend(handles, labels, loc="upper right", markerscale=1.6)
+    ps.save(fig, out_path)
 
 
 if __name__ == "__main__":
