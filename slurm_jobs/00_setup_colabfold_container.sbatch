@@ -31,12 +31,21 @@ CF_DIR="${CF_DIR:-${PROJECT_DIR}/tools/colabfold}"
 SIF="${CF_DIR}/colabfold_1.5.5-cuda12.2.2.sif"
 CACHE="${CF_DIR}/cache"   # AF2 weights end up in ${CACHE}/colabfold
 
-# Apptainer's cache/tmp default to $HOME - 5GB quota, too small for this image.
+# Apptainer's cache defaults to $HOME - 5GB quota, too small for this image -
+# so the downloaded layers are cached in lab space instead.
 export APPTAINER_CACHEDIR="${CF_DIR}/apptainer_cache"
-export APPTAINER_TMPDIR="${CF_DIR}/apptainer_tmp"
-mkdir -p "${CF_DIR}" "${CACHE}" "${APPTAINER_CACHEDIR}" "${APPTAINER_TMPDIR}"
+mkdir -p "${CF_DIR}" "${CACHE}" "${APPTAINER_CACHEDIR}"
+
+# Building the SIF unpacks the image layers, which sets extended attributes;
+# /nemo lab storage doesn't support that (first attempt failed with
+# "unpriv.lsetxattr: invalid argument"), so build in node-local temp space.
+BUILD_TMP="$(mktemp -d "${LOCAL_TMP:-${TMPDIR:-/tmp}}/cf-build-XXXXXX")"
+trap 'rm -rf "${BUILD_TMP}"' EXIT
+export APPTAINER_TMPDIR="${BUILD_TMP}"
 
 echo "Host: $(hostname)  Started: $(date)"
+echo "Build temp: ${BUILD_TMP}"
+df -h "${BUILD_TMP}"
 ml purge
 ml "${APPTAINER_MODULE}"
 apptainer --version
