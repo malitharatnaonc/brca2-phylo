@@ -18,13 +18,22 @@
 # default), so the GPU node needs outbound HTTPS to api.colabfold.com - check
 # that first (runbook). Re-running a task is safe: colabfold_batch skips
 # queries that already have a .done.txt in the output directory.
+#
+# RUNNER=container (default) uses the official ColabFold image set up by
+# slurm_jobs/00_setup_colabfold_container.sbatch - Nemo's CUDA ColabFold module
+# is currently broken (missing AlphaFold dependency). RUNNER=module uses the
+# module instead, for when #hpc fixes it.
 
 set -euo pipefail
 
 PROJECT_DIR="${SLURM_SUBMIT_DIR}"
 cd "${PROJECT_DIR}"
 
+RUNNER="${RUNNER:-container}"
 COLABFOLD_MODULE="${COLABFOLD_MODULE:-ColabFold/1.5.2-foss-2022a-CUDA-11.7.0}"
+APPTAINER_MODULE="${APPTAINER_MODULE:-Apptainer/1.4.2}"
+CF_DIR="${CF_DIR:-${PROJECT_DIR}/tools/colabfold}"
+SIF="${SIF:-${CF_DIR}/colabfold_1.5.5-cuda12.2.2.sif}"
 SHORTLIST_DIR="${SHORTLIST_DIR:-data/processed/colabfold_shortlist}"
 OUT_ROOT="${OUT_ROOT:-results/structures/colabfold_shortlist}"
 NUM_MODELS="${NUM_MODELS:-3}"
@@ -54,15 +63,39 @@ if [[ "${tier}" != "short" ]]; then
   export XLA_PYTHON_CLIENT_MEM_FRACTION=4.0
 fi
 
-ml purge
-ml "${COLABFOLD_MODULE}"
-nvidia-smi --query-gpu=name,memory.total --format=csv
+CF_ARGS=(--model-type alphafold2_ptm --num-models "${NUM_MODELS}" --num-recycle "${NUM_RECYCLE}"
+         "${IN}" "${OUT}")
 
-colabfold_batch \
-  --model-type alphafold2_ptm \
-  --num-models "${NUM_MODELS}" \
-  --num-recycle "${NUM_RECYCLE}" \
-  "${IN}" "${OUT}"
+ml purge
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+case "${RUNNER}" in
+  container)
+    if [[ ! -s "${SIF}" || ! -d "${CF_DIR}/cache/colabfold" ]]; then
+      echo "ColabFold image or weights missing under ${CF_DIR} - run" >&2
+      echo "  sbatch slurm_jobs/00_setup_colabfold_container.sbatch" >&2
+      exit 1
+    fi
+    ml "${APPTAINER_MODULE}"
+    # --nv exposes the GPU; weights are read from ${CF_DIR}/cache via
+    # XDG_CACHE_HOME, as in the setup job. Unified-memory settings are passed
+    # explicitly, and only when set - JAX can choke on an empty value.
+    ENV_ARGS=(--env XDG_CACHE_HOME=/cache)
+    if [[ -n "${TF_FORCE_UNIFIED_MEMORY:-}" ]]; then
+      ENV_ARGS+=(--env TF_FORCE_UNIFIED_MEMORY="${TF_FORCE_UNIFIED_MEMORY}"
+                 --env XLA_PYTHON_CLIENT_MEM_FRACTION="${XLA_PYTHON_CLIENT_MEM_FRACTION}")
+    fi
+    apptainer exec --nv -B "${PROJECT_DIR}" -B "${CF_DIR}/cache:/cache" "${ENV_ARGS[@]}" \
+      "${SIF}" colabfold_batch "${CF_ARGS[@]}"
+    ;;
+  module)
+    ml "${COLABFOLD_MODULE}"
+    colabfold_batch "${CF_ARGS[@]}"
+    ;;
+  *)
+    echo "RUNNER must be container or module" >&2
+    exit 1
+    ;;
+esac
 
 echo "Finished: $(date)"
 echo "Efficiency: seff ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"

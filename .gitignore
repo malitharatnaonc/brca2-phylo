@@ -52,6 +52,10 @@ logs/*/*
 !logs/*/
 !logs/*/.gitkeep
 
+# Installed tools and containers (IQ-TREE binary, ColabFold image + AF2 weights)
+tools/
+*.sif
+
 # Large reference databases if ever staged locally/on scratch
 *.fasta.gz
 uniref*.fasta
