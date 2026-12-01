@@ -37,6 +37,7 @@ results/msa/
 results/tree/
 results/metrics/
 results/structures/
+results/figures/
 
 # logs/<tool>/ subdirectories are tracked (via .gitkeep) even though their
 # contents aren't: Slurm's #SBATCH --output=logs/<tool>/%x-%j.out needs the
