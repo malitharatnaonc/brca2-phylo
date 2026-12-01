@@ -95,6 +95,11 @@ def build_table(metrics, pred, afdb, sim) -> pd.DataFrame:
     x, y = complete["closeness_dbd"].to_numpy(), complete["fold_frac_confident"].to_numpy()
     dominated = [((x >= xi) & (y >= yi) & ((x > xi) | (y > yi))).any() for xi, yi in zip(x, y)]
     df["pareto"] = df["uniprot_id"].isin(complete.loc[~np.array(dominated), "uniprot_id"])
+    # Shared numbering for every plot: front points below 90% DBD identity,
+    # by increasing identity (the near-human ones are summarised by human).
+    numbered = df[df["pareto"] & (df["closeness_dbd"] < 0.9)].sort_values("closeness_dbd")
+    df["highlight_no"] = df["uniprot_id"].map(
+        dict(zip(numbered["uniprot_id"], range(1, len(numbered) + 1)))).astype("Int64")
     return df.sort_values(["pareto", "fold_frac_confident"], ascending=False)
 
 
@@ -124,7 +129,8 @@ def plot(df: pd.DataFrame, out_path: str):
     # together for direct name labels. Near-human ones are summarised by the
     # human marker.
     key = []
-    for i, (_, r) in enumerate(front[front["closeness_dbd"] < 0.9].iterrows(), 1):
+    for _, r in df[df["highlight_no"].notna()].sort_values("highlight_no").iterrows():
+        i = r["highlight_no"]
         name = r["species_name"] if isinstance(r["species_name"], str) else r["organism_name"]
         src = "AF2" if r["fold_source"] == "afdb" else "pred."
         key.append(f"{i:>2}  {name}\n      {r['length']} aa, {100 * r['closeness_dbd']:.0f}% DBD id, "
