@@ -124,3 +124,20 @@ Green bars, the DBD (start of the helical domain to end of OB3, mapped from
 human through the MSA). Axes in residues; panels are not to a common scale.
 
 Script: `scripts/plot_colabfold.py`.
+
+## distance_foldedness — foldedness vs evolutionary distance from human
+
+Each homolog's patristic distance from human BRCA2 in the species-
+deduplicated IQ-TREE ML tree (sum of branch lengths, substitutions per site)
+against its fraction of residues with pLDDT ≥ 70, using the best available
+source: ColabFold (large ringed markers, 45 shortlisted homologs), else the
+AFDB model (filled), else the sequence-based prediction (open). Colour,
+clade. Line, median in a sliding 0.4-substitution window (drawn where ≥ 15
+homologs). Numbers as in candidates_tradeoff; H, human. Spearman ρ = 0.76
+over all 1594 homologs (0.80 for complete ones), but mostly between clades:
+within fungi, plants, invertebrates and other eukaryotes ρ = 0.18–0.23.
+Distance tracks DBD identity closely (ρ = −0.81), so this is largely the
+candidates_tradeoff picture on a phylogenetic scale.
+
+Script: `scripts/plot_distance_foldedness.py` (also writes
+`results/metrics/distance_to_human.tsv`).
