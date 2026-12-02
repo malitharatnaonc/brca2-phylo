@@ -5,7 +5,9 @@ directly comparable), plus packing metrics from the PAE matrix that only a
 real model can give.
 
 Uses the rank_001 model (ColabFold ranks by mean pLDDT) of every query with
-a .done.txt under <colabfold_root>/<chunk>/.
+a .done.txt under <colabfold_root>/<chunk>/. Scores are read from the
+compacted <acc>_scores.npz (compact_colabfold.py) when present, otherwise
+from the raw *_scores_rank_001_*.json.
 
 Packing metrics:
     folded segments      runs of >= MIN_SEGMENT residues whose smoothed
@@ -39,6 +41,7 @@ import numpy as np
 import pandas as pd
 from Bio.PDB import PDBParser
 
+from compact_colabfold import load_scores
 from foldedness_metrics import CONFIDENT, metrics, runs, smooth
 
 MIN_SEGMENT = 40
@@ -66,11 +69,10 @@ def rigid_units(pae: np.ndarray, segments: list[tuple[int, int]], cutoff: float)
     return list(groups.values())
 
 
-def summarise(scores_path: str, pdb_path: str) -> dict:
-    scores = json.load(open(scores_path))
+def summarise(scores: dict, pdb_path: str) -> dict:
     plddt = np.asarray(scores["plddt"], dtype=float)
     pae = np.asarray(scores["pae"], dtype=float)
-    row = metrics(plddt) | {"ptm": scores.get("ptm"), "max_pae": scores.get("max_pae")}
+    row = metrics(plddt) | {"ptm": float(scores["ptm"]), "max_pae": float(scores["max_pae"])}
 
     segments = [(s, e) for s, e in runs(smooth(plddt) >= CONFIDENT) if e - s + 1 >= MIN_SEGMENT]
     row["n_folded_segments"] = len(segments)
@@ -105,16 +107,25 @@ if __name__ == "__main__":
     rows = []
     for done in sorted(glob.glob(os.path.join(root, "*", "*.done.txt"))):
         chunk_dir, acc = os.path.dirname(done), os.path.basename(done)[: -len(".done.txt")]
-        scores = sorted(glob.glob(os.path.join(chunk_dir, f"{acc}_scores_rank_001_*.json")))
+        npz = os.path.join(chunk_dir, f"{acc}_scores.npz")
+        jsons = sorted(glob.glob(os.path.join(chunk_dir, f"{acc}_scores_rank_001_*.json")))
         pdbs = sorted(glob.glob(os.path.join(chunk_dir, f"{acc}_*rank_001_*.pdb")))
-        if not scores or not pdbs:
+        if os.path.exists(npz):
+            z = load_scores(npz)
+            scores = {k: z[k][0] for k in ("plddt", "pae", "ptm", "max_pae")}
+            rank1 = str(z["model"][0])
+        elif jsons:
+            scores = json.load(open(jsons[0]))
+            rank1 = os.path.basename(jsons[0]).split("_scores_rank_001_alphafold2_ptm_")[1][:-5]
+        else:
+            scores = None
+        if scores is None or not pdbs:
             print(f"WARNING: {acc} has .done.txt but no rank_001 scores/model in {chunk_dir}")
             continue
         config = json.load(open(os.path.join(chunk_dir, "config.json")))
         rows.append({"uniprot_id": acc, "chunk": os.path.basename(chunk_dir),
-                     "num_models": config.get("num_models"),
-                     "rank1_model": os.path.basename(scores[0]).split("_scores_rank_001_")[1][:-5]}
-                    | summarise(scores[0], pdbs[0]))
+                     "num_models": config.get("num_models"), "rank1_model": rank1}
+                    | summarise(scores, pdbs[0]))
     df = pd.DataFrame(rows)
     df.to_csv(out_path, sep="\t", index=False, float_format="%.4f")
     print(f"{len(df)} ColabFold models summarised -> {out_path}")
