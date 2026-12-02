@@ -165,3 +165,21 @@ vertebrates at 0.5–0.6 are all short gene models (762–1,208 aa, 0.23–0.48�
 their clade's median length, no or one BRC repeat, "DBD, truncated or no
 BRC"): essentially the DBD alone, so most of what remains is folded. The
 full-length vertebrates (large markers) sit at 0.15–0.2.
+
+## packing — largest rigid unit across all real AF2 models
+
+Every homolog with a real AF2 model: ColabFold (large ringed, 45, rank-1
+model) or AlphaFold DB (small, 514). Largest rigid unit = folded segments
+(≥ 40 residues, smoothed pLDDT ≥ 70) grouped by single linkage at mean
+inter-segment PAE ≤ 15 Å (the cutoff reproducible across ColabFold's 5
+models; where a homolog has both AFDB and ColabFold models the units agree,
+e.g. 666 vs 663 residues, same spans). **a**, identity to the human DBD
+against the fraction of the protein in that unit. **b**, length against
+residues in that unit; shaded, human DBD size (helical–OB3, 712 aa) ±20 %;
+dashed, the whole protein. Colour, completeness class as in
+candidates_tradeoff; numbers as there; H, human BRCA2. In complete
+homologs the largest rigid unit is ~500–680 residues whatever the length:
+the DBD. Partial/no-DBD homologs reach high fractions only by being short
+fragments.
+
+Script: `scripts/plot_packing.py`.

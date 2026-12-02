@@ -36,10 +36,15 @@ them would compare unlike with unlike (and renumber every figure).
 `best_frac_confident` / `best_fold_source` give the best available value
 per homolog: ColabFold > AFDB > predicted.
 
+AFDB packing (optional 8th argument, afdb_packing.py output) adds
+`afdb_rigid_*` columns - the same 15 A largest-rigid-unit metrics from the
+AFDB model's PAE - and `best_rigid_frac` / `best_rigid_residues` /
+`best_rigid_source` (ColabFold > AFDB; empty without a real model).
+
 Usage:
     python rank_candidates.py <homolog_metrics.tsv> <foldedness_predicted.tsv> \
         <foldedness_afdb.tsv> <human_similarity.tsv> <out.tsv> <figure.png> \
-        [colabfold_metrics.tsv]
+        [colabfold_metrics.tsv [afdb_packing.tsv]]
 """
 import sys
 
@@ -138,6 +143,26 @@ def add_colabfold(df: pd.DataFrame, cf: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+AFDB_PACKING_COLUMNS = {
+    "largest_rigid_residues_pae15": "afdb_rigid_residues",
+    "largest_rigid_frac_pae15": "afdb_rigid_frac",
+    "largest_rigid_span_pae15": "afdb_rigid_span",
+    "rigid_compactness_pae15": "afdb_rigid_compactness",
+}
+
+
+def add_afdb_packing(df: pd.DataFrame, pk: pd.DataFrame) -> pd.DataFrame:
+    pk = pk[["uniprot_id", *AFDB_PACKING_COLUMNS]].rename(columns=AFDB_PACKING_COLUMNS)
+    df = df.merge(pk, on="uniprot_id", how="left")
+    cf = df["cf_rigid_frac"].notna() if "cf_rigid_frac" in df else pd.Series(False, df.index)
+    af = df["afdb_rigid_frac"].notna()
+    df["best_rigid_frac"] = np.where(cf, df.get("cf_rigid_frac"), df["afdb_rigid_frac"])
+    df["best_rigid_residues"] = np.where(cf, df.get("cf_rigid_residues"),
+                                         df["afdb_rigid_residues"])
+    df["best_rigid_source"] = np.select([cf, af], ["colabfold", "afdb"], default="")
+    return df
+
+
 def plot(df: pd.DataFrame, out_path: str):
     from matplotlib.lines import Line2D
     ps.apply()
@@ -215,6 +240,8 @@ if __name__ == "__main__":
     df = build_table(read(metrics_p), read(pred_p), read(afdb_p), read(sim_p))
     if len(sys.argv) > 7:
         df = add_colabfold(df, read(sys.argv[7]))
+    if len(sys.argv) > 8:
+        df = add_afdb_packing(df, read(sys.argv[8]))
     df.to_csv(out_p, sep="\t", index=False, float_format="%.4f")
     plot(df, fig_p)
     print(f"{len(df)} homologs -> {out_p}; completeness: {df['completeness'].value_counts().to_dict()}; "
