@@ -114,6 +114,18 @@ ColabFold 1.5.5, alphafold2_ptm, 3 recycles, MMseqs2 MSAs.
 
 Script: `scripts/plot_colabfold.py`.
 
+## colabfold_vs_screen — sequence prediction vs ColabFold
+
+Fraction of residues with pLDDT ≥ 70 predicted from sequence (metapredict,
+the screen used for homologs without an AFDB model) against the ColabFold
+rank-1 model, for all 45 shortlisted homologs. Vertical bars, range over
+the 5 ColabFold models; the rank-1 model (highest mean pLDDT) usually sits
+at the top of its range. Ringed, homologs that also have an AFDB model
+(AFDB vs ColabFold *r* = 0.95, *n* = 3). Dashed line, y = x. Colour,
+clade; numbers as in candidates_tradeoff; H, human BRCA2.
+
+Script: `scripts/plot_colabfold.py`.
+
 ## colabfold_pae — predicted aligned error maps
 
 Rank-1 PAE maps (ColabFold, alphafold2_ptm) for the numbered homologs that

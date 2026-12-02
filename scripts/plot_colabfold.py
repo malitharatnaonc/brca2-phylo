@@ -9,7 +9,11 @@ Figures for the ColabFold shortlist (45 homologs, 5 AF2 models each).
       unit (15 A PAE cutoff) - how much of a construct would be one
       compact particle
    Bars in b and c: range across the 5 models (rank-1 value marked).
-2. colabfold_pae.png - rank-1 PAE maps for the numbered homologs in the
+2. colabfold_vs_screen.png - sequence-predicted (metapredict) vs ColabFold
+   fraction confident for every shortlisted homolog; vertical bars = range
+   over the 5 ColabFold models (rank-1 value marked); ringed = also has an
+   AFDB model.
+3. colabfold_pae.png - rank-1 PAE maps for the numbered homologs in the
    shortlist, the best non-numbered ColabFold homolog and human, with the
    DBD (helical to OB3, from the MSA domain mapping) marked on both axes.
 
@@ -111,6 +115,53 @@ def summary(cf: pd.DataFrame, out_path: str, n_named: int = 1):
     ps.save(fig, out_path)
 
 
+def vs_screen(cf: pd.DataFrame, out_path: str):
+    from scipy.stats import pearsonr
+    cf = cf.assign(clade=cf["lineage"].map(clade_of), label=cf.apply(label_of, axis=1))
+    colour = dict(CLADES)
+    x, y = "pred_frac_confident", "cf_frac_confident"
+    fig, ax = plt.subplots(figsize=(ps.SINGLE, ps.SINGLE * 1.12))
+    ax.set_xlim(-0.03, 0.83)
+    ax.set_ylim(-0.03, 0.83)
+    ax.set_aspect("equal")
+    ax.spines["left"].set_bounds(0, 0.8)
+    ax.spines["bottom"].set_bounds(0, 0.8)
+    ax.set_xlabel("Predicted from sequence, fraction confident")
+    ax.set_ylabel("ColabFold fraction confident")
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
+
+    ax.plot([0, 0.8], [0, 0.8], color=ps.INK_2, lw=0.6, ls=(0, (3, 2)), zorder=1)
+    ax.vlines(cf[x], cf["cf_frac_confident_min"], cf["cf_frac_confident_max"],
+              color=ps.INK_3, lw=0.7, zorder=2)
+    for clade, c in CLADES:
+        sub = cf[cf["clade"] == clade]
+        ax.scatter(sub[x], sub[y], s=10, color=c, linewidths=0, zorder=3)
+    afdb = cf[cf["fold_source"] == "afdb"]
+    ax.scatter(afdb[x], afdb[y], s=30, facecolor="none", edgecolor=ps.INK, linewidths=0.6,
+               zorder=4)
+    rho = pearsonr(cf[x], cf[y])[0]
+    bias = (cf[y] - cf[x]).median()
+    ax.text(0.03, 0.97, f"$r$ = {rho:.2f}, $n$ = {len(cf)}\nmedian difference {bias:+.2f}",
+            transform=ax.transAxes, va="top", fontsize=ps.TINY)
+    every = (cf[x], cf[y])
+    lab = cf[cf["label"].str.match(r"^(\d+|H)$")]
+    ps.place_labels(ax, lab[x], lab[y], lab["label"].tolist(), fontsize=ps.TINY, obstacles=every)
+    named = cf[~cf["label"].str.match(r"^(\d+|H)$")].nlargest(1, y)
+    ps.place_labels(ax, named[x], named[y], named["label"].tolist(), fontsize=ps.TINY,
+                    style="italic", obstacles=every)
+
+    r_afdb = pearsonr(afdb["fold_frac_confident"], afdb[y])[0] if len(afdb) > 2 else np.nan
+    present = [n for n, _ in CLADES if (cf["clade"] == n).any()]
+    handles = [Line2D([], [], ls="", marker="o", mfc=colour[n], mec=colour[n], ms=3.5, label=n)
+               for n in present]
+    handles += [Line2D([], [], color=ps.INK_3, lw=0.7, label="Range over 5 models"),
+                Line2D([], [], ls="", marker="o", mfc="none", mec=ps.INK, ms=5, mew=0.6,
+                       label=f"Has AFDB model ($r$ = {r_afdb:.2f} vs ColabFold)")]
+    fig.legend(handles=handles, loc="lower center", ncol=2, bbox_to_anchor=(0.5, 0),
+               columnspacing=0.8, fontsize=ps.TINY)
+    ps.save(fig, out_path)
+
+
 def pae_gallery(cf: pd.DataFrame, mapping: pd.DataFrame, root: str, out_path: str):
     chosen = cf[cf["highlight_no"].notna()].sort_values("highlight_no")
     best_other = cf[cf["highlight_no"].isna() & (cf.index != HUMAN)].nlargest(1, "cf_rigid_frac")
@@ -165,6 +216,7 @@ def main(cand_path, mapping_path, root, out_dir):
                  "results/metrics/colabfold_metrics.tsv as the 7th argument")
     cf = cand[cand["cf_frac_confident"].notna()]
     summary(cf, os.path.join(out_dir, "colabfold_summary.png"))
+    vs_screen(cf, os.path.join(out_dir, "colabfold_vs_screen.png"))
     pae_gallery(cf, pd.read_csv(mapping_path, sep="\t"), root,
                 os.path.join(out_dir, "colabfold_pae.png"))
     print(f"ColabFold figures ({len(cf)} homologs) -> {out_dir}")
