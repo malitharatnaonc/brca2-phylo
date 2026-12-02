@@ -12,9 +12,16 @@ Grey line: median foldedness in sliding distance windows, all homologs.
 
 Writes the distances to <distances.tsv> as well.
 
+--with-dbd drops "Partial/no DBD" homologs (fragments without the DNA-
+binding domain, e.g. the 73 deleted mammalian BRC-block-only entries that
+sit near human at ~0 foldedness) from the plot and the rolling median.
+
+--size-by-length scales marker area with sequence length and lowers the
+opacity, to show which points are short (e.g. DBD-only gene models).
+
 Usage:
     python plot_distance_foldedness.py <homologs.dedup.treefile> <candidates.tsv> \
-        <distances.tsv> <out.png>
+        <distances.tsv> <out.png> [--with-dbd] [--size-by-length]
 """
 import sys
 
@@ -51,11 +58,18 @@ def rolling_median(x, y, width, step):
     return centres, np.array(med)
 
 
-def main(tree_path, cand_path, dist_path, out_path):
+def length_area(length, scale: float = 22.0):
+    """Marker area (pt^2) proportional to length: 4000 aa -> `scale`."""
+    return scale * np.asarray(length, dtype=float) / 4000
+
+
+def main(tree_path, cand_path, dist_path, out_path, with_dbd=False, size_by_length=False):
     tree = Phylo.read(tree_path, "newick")
     dist = distances_from(tree, HUMAN)
     dist.rename_axis("uniprot_id").to_csv(dist_path, sep="\t", float_format="%.5f")
     df = pd.read_csv(cand_path, sep="\t").set_index("uniprot_id").join(dist)
+    if with_dbd:
+        df = df[df["completeness"] != "Partial/no DBD"]
     if "best_frac_confident" not in df:
         sys.exit("candidates.tsv has no best_frac_confident - rerun rank_candidates.py with "
                  "the ColabFold metrics as 7th argument")
@@ -79,8 +93,12 @@ def main(tree_path, cand_path, dist_path, out_path):
                 kw["edgecolor"] = c
             else:
                 kw["facecolor"] = c
-            ax.scatter(s["dist_to_human"], s["best_frac_confident"], alpha=0.9 if source ==
-                       "colabfold" else 0.6, zorder=4 if source == "colabfold" else 2,
+            alpha = 0.9 if source == "colabfold" else 0.6
+            if size_by_length:
+                kw["s"] = length_area(s["length"], 40 if source == "colabfold" else 22)
+                alpha = 0.55 if source == "colabfold" else 0.3
+            ax.scatter(s["dist_to_human"], s["best_frac_confident"], alpha=alpha,
+                       zorder=4 if source == "colabfold" else 2,
                        rasterized=source != "colabfold", **kw)
     xs, med = rolling_median(df["dist_to_human"].to_numpy(), df["best_frac_confident"].to_numpy(),
                              width=0.4, step=0.05)
@@ -111,11 +129,19 @@ def main(tree_path, cand_path, dist_path, out_path):
     leg = fig.legend(handles=h_clade, loc="upper left", bbox_to_anchor=(0.75, 0.97),
                      title="Clade", alignment="left")
     fig.add_artist(leg)
-    fig.legend(handles=h_src, loc="upper left", bbox_to_anchor=(0.75, 0.5),
-               title="Foldedness from", alignment="left")
+    src_leg = fig.legend(handles=h_src, loc="upper left", bbox_to_anchor=(0.75, 0.5),
+                         title="Foldedness from", alignment="left")
+    if size_by_length:
+        fig.add_artist(src_leg)
+        h_size = [Line2D([], [], ls="", marker="o", mfc=ps.INK_3, mec="none", alpha=0.6,
+                         ms=np.sqrt(length_area(L)), label=f"{L} aa") for L in (1000, 2000, 4000)]
+        fig.legend(handles=h_size, loc="upper left", bbox_to_anchor=(0.75, 0.2),
+                   title="Length (marker area)", alignment="left", ncol=3, columnspacing=0.6,
+                   handletextpad=0.2)
     ps.save(fig, out_path)
     print(f"{len(df)} homologs; distances -> {dist_path}; figure -> {out_path}")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:5], with_dbd="--with-dbd" in sys.argv[5:],
+         size_by_length="--size-by-length" in sys.argv[5:])

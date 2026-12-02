@@ -153,3 +153,15 @@ candidates_tradeoff picture on a phylogenetic scale.
 
 Script: `scripts/plot_distance_foldedness.py` (also writes
 `results/metrics/distance_to_human.tsv`).
+
+**distance_foldedness_with_dbd**: the same with "Partial/no DBD" homologs
+removed (`--with-dbd`; 1106 shown). This removes the near-human cluster at
+~0 foldedness: 73 deleted mammalian entries (~1300–1400 aa, no initial
+Met) covering only the BRC block, which is disordered without the DBD.
+
+**distance_foldedness_with_dbd_length**: as above, marker area proportional
+to sequence length, lower opacity (`--size-by-length`). The near-human
+vertebrates at 0.5–0.6 are all short gene models (762–1,208 aa, 0.23–0.48×
+their clade's median length, no or one BRC repeat, "DBD, truncated or no
+BRC"): essentially the DBD alone, so most of what remains is folded. The
+full-length vertebrates (large markers) sit at 0.15–0.2.
