@@ -61,35 +61,6 @@ def domain_identity(mapping: pd.DataFrame) -> pd.DataFrame:
     return wide
 
 
-def place_numbers(ax, xs, ys, numbers, fontsize=4.5):
-    """Greedy label placement in points: each number tries a few offsets
-    around its marker and takes the first that clears the labels already
-    placed (and the other markers), so clustered homologs stay readable."""
-    to_pt = 72 / ax.figure.dpi
-    pts = ax.transData.transform(np.column_stack([xs, ys])) * to_pt
-    w_digit, h = 0.6 * fontsize, 0.8 * fontsize
-    offsets = [(2, 1.5), (2, -1.5 - h), (-2, 1.5), (-2, -1.5 - h), (4, 5), (4, -5 - h),
-               (-4, 5), (-4, -5 - h), (7, -h / 2), (-7, -h / 2)]
-    placed = []  # boxes (x0, y0, x1, y1) in points
-    data = list(zip(np.asarray(xs, float), np.asarray(ys, float)))
-    for (px, py), xy, no in sorted(zip(pts.tolist(), data, numbers), key=lambda t: -t[0][1]):
-        text = str(int(no))
-        w = w_digit * len(text)
-        for dx, dy in offsets:
-            x0 = px + dx if dx > 0 else px + dx - w
-            box = (x0, py + dy, x0 + w, py + dy + h)
-            clear = all(box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3]
-                        for b in placed)
-            clear &= not any(box[0] - 1.5 < qx < box[2] + 1.5 and box[1] - 1.5 < qy < box[3] + 1.5
-                             for qx, qy in pts.tolist() if (qx, qy) != (px, py))
-            if clear:
-                break
-        placed.append(box)
-        ax.annotate(text, xy,
-                    xytext=(box[0] - px, box[1] - py), textcoords="offset points",
-                    fontsize=fontsize, fontweight="bold", ha="left", va="bottom", zorder=5)
-
-
 def main(cand_path, mapping_path, out_path):
     cand = pd.read_csv(cand_path, sep="\t").set_index("uniprot_id")
     wide = domain_identity(pd.read_csv(mapping_path, sep="\t"))
@@ -119,7 +90,8 @@ def main(cand_path, mapping_path, out_path):
         hl = shown[shown["highlight_no"].notna()]
         ax.scatter(100 * hl[col], hl["fold_frac_confident"], s=7, facecolor="none",
                    edgecolor=ps.INK, linewidths=0.5, zorder=4)
-        place_numbers(ax, 100 * hl[col], hl["fold_frac_confident"], hl["highlight_no"])
+        ps.place_labels(ax, 100 * hl[col], hl["fold_frac_confident"],
+                        [str(int(n)) for n in hl["highlight_no"]])
         if HUMAN in shown.index:
             h = shown.loc[HUMAN]
             ax.scatter([100 * h[col]], [h["fold_frac_confident"]], s=14, marker="D",

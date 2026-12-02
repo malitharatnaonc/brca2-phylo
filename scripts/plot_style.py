@@ -22,6 +22,7 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 
 MM = 1 / 25.4
 SINGLE, ONE_HALF, DOUBLE = 89 * MM, 120 * MM, 183 * MM
@@ -63,6 +64,40 @@ def panel_label(ax, letter, x=-0.02, y=1.0):
     """Bold lowercase panel letter at the axes' top-left, outside the frame."""
     ax.text(x, y, letter, transform=ax.transAxes, fontsize=8, fontweight="bold",
             ha="right", va="bottom")
+
+
+def place_labels(ax, xs, ys, labels, fontsize=4.5, style="normal", obstacles=None):
+    """Greedy label placement in points: each label tries a few offsets
+    around its marker and takes the first that clears the labels already
+    placed (and the other markers), so clustered points stay readable.
+    `obstacles` = (xs, ys) of further markers to keep clear of (default:
+    only the labelled ones). Call after the axes limits and figure layout
+    are final."""
+    to_pt = 72 / ax.figure.dpi
+    pts = ax.transData.transform(np.column_stack([xs, ys])) * to_pt
+    others = pts if obstacles is None else \
+        ax.transData.transform(np.column_stack(obstacles)) * to_pt
+    w_digit, h = 0.6 * fontsize, 0.8 * fontsize
+    offsets = [(2, 1.5), (2, -1.5 - h), (-2, 1.5), (-2, -1.5 - h), (4, 5), (4, -5 - h),
+               (-4, 5), (-4, -5 - h), (7, -h / 2), (-7, -h / 2)]
+    placed = []  # boxes (x0, y0, x1, y1) in points
+    data = list(zip(np.asarray(xs, float), np.asarray(ys, float)))
+    for (px, py), xy, text in sorted(zip(pts.tolist(), data, labels), key=lambda t: -t[0][1]):
+        w = w_digit * len(text)
+        for dx, dy in offsets:
+            x0 = px + dx if dx > 0 else px + dx - w
+            box = (x0, py + dy, x0 + w, py + dy + h)
+            clear = all(box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3]
+                        for b in placed)
+            clear &= not any(box[0] - 1.5 < qx < box[2] + 1.5 and box[1] - 1.5 < qy < box[3] + 1.5
+                             for qx, qy in others.tolist() if (qx, qy) != (px, py))
+            if clear:
+                break
+        placed.append(box)
+        ax.annotate(text, xy,
+                    xytext=(box[0] - px, box[1] - py), textcoords="offset points",
+                    fontsize=fontsize, fontweight="bold" if style == "normal" else "normal",
+                    style=style, ha="left", va="bottom", zorder=5)
 
 
 def save(fig, png_path):

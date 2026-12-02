@@ -26,9 +26,20 @@ no full-length vertebrate BRCA2 here has >33% of residues confident.
 `pareto` marks complete homologs that no other complete homolog beats on
 both closeness and foldedness - the natural first shortlist.
 
+ColabFold (optional 7th argument, parse_colabfold.py output) adds `cf_*`
+columns for the shortlisted homologs: fraction confident, pTM, the largest
+rigid unit at the 15 A PAE cutoff (the one the 5 models agree on - 10 A
+often flips between models) and its agreement across models. The screen
+values (`fold_*`, AFDB or predicted) still drive `pareto` / `highlight_no`:
+they exist for every homolog on one scale, so mixing in ColabFold for 45 of
+them would compare unlike with unlike (and renumber every figure).
+`best_frac_confident` / `best_fold_source` give the best available value
+per homolog: ColabFold > AFDB > predicted.
+
 Usage:
     python rank_candidates.py <homolog_metrics.tsv> <foldedness_predicted.tsv> \
-        <foldedness_afdb.tsv> <human_similarity.tsv> <out.tsv> <figure.png>
+        <foldedness_afdb.tsv> <human_similarity.tsv> <out.tsv> <figure.png> \
+        [colabfold_metrics.tsv]
 """
 import sys
 
@@ -100,6 +111,31 @@ def build_table(metrics, pred, afdb, sim) -> pd.DataFrame:
     df["highlight_no"] = df["uniprot_id"].map(
         dict(zip(numbered["uniprot_id"], range(1, len(numbered) + 1)))).astype("Int64")
     return df.sort_values(["pareto", "fold_frac_confident"], ascending=False)
+
+
+CF_COLUMNS = {  # parse_colabfold.py column -> candidates.tsv column
+    "frac_confident": "cf_frac_confident",
+    "frac_confident_min": "cf_frac_confident_min",
+    "frac_confident_max": "cf_frac_confident_max",
+    "mean_plddt": "cf_mean_plddt",
+    "ptm": "cf_ptm",
+    "largest_rigid_residues_pae15": "cf_rigid_residues",
+    "largest_rigid_residues_min_pae15": "cf_rigid_residues_min",
+    "largest_rigid_residues_max_pae15": "cf_rigid_residues_max",
+    "largest_rigid_frac_pae15": "cf_rigid_frac",
+    "largest_rigid_span_pae15": "cf_rigid_span",
+    "rigid_compactness_pae15": "cf_rigid_compactness",
+    "rigid_jaccard_min_pae15": "cf_rigid_agreement",
+}
+
+
+def add_colabfold(df: pd.DataFrame, cf: pd.DataFrame) -> pd.DataFrame:
+    cf = cf[["uniprot_id", *CF_COLUMNS]].rename(columns=CF_COLUMNS)
+    df = df.merge(cf, on="uniprot_id", how="left")
+    has = df["cf_frac_confident"].notna()
+    df["best_frac_confident"] = df["cf_frac_confident"].where(has, df["fold_frac_confident"])
+    df["best_fold_source"] = np.where(has, "colabfold", df["fold_source"])
+    return df
 
 
 def plot(df: pd.DataFrame, out_path: str):
@@ -177,7 +213,10 @@ if __name__ == "__main__":
     metrics_p, pred_p, afdb_p, sim_p, out_p, fig_p = sys.argv[1:7]
     read = lambda p: pd.read_csv(p, sep="\t")
     df = build_table(read(metrics_p), read(pred_p), read(afdb_p), read(sim_p))
+    if len(sys.argv) > 7:
+        df = add_colabfold(df, read(sys.argv[7]))
     df.to_csv(out_p, sep="\t", index=False, float_format="%.4f")
     plot(df, fig_p)
     print(f"{len(df)} homologs -> {out_p}; completeness: {df['completeness'].value_counts().to_dict()}; "
-          f"Pareto front: {df['pareto'].sum()}; figure -> {fig_p}")
+          f"Pareto front: {df['pareto'].sum()}; ColabFold: "
+          f"{df['cf_frac_confident'].notna().sum() if 'cf_frac_confident' in df else 0}; figure -> {fig_p}")

@@ -97,3 +97,30 @@ Identities over the short motifs (PALB2-binding ~30 aa, BRC repeats ~35 aa)
 rest on few residues and are indicative only.
 
 Script: `scripts/plot_domain_tradeoff.py`.
+
+## colabfold_summary — ColabFold (AF2, 5 models) on the 45-homolog shortlist
+
+**a**, fraction of residues with pLDDT ≥ 70 from the screen (filled, AFDB
+model; open, predicted from sequence) against the ColabFold rank-1 model.
+Dashed line, y = x. **b**, ColabFold fraction confident against identity to
+the human DBD. **c**, fraction of the protein in the largest rigid unit:
+folded segments (≥ 40 residues, smoothed pLDDT ≥ 70) grouped by single
+linkage when their mean inter-segment PAE (both directions) is ≤ 15 Å.
+At 15 Å the rigid unit is reproducible across the 5 models (median Jaccard
+overlap with the rank-1 unit > 0.9); at 10 Å it often switches between
+models, so 10 Å is not used. Vertical bars in b and c, range over the 5
+models. Colour, clade. Numbers as in candidates_tradeoff; H, human BRCA2.
+ColabFold 1.5.5, alphafold2_ptm, 3 recycles, MMseqs2 MSAs.
+
+Script: `scripts/plot_colabfold.py`.
+
+## colabfold_pae — predicted aligned error maps
+
+Rank-1 PAE maps (ColabFold, alphafold2_ptm) for the numbered homologs that
+were in the ColabFold shortlist, the shortlisted homolog with the largest
+rigid fraction (*Carya illinoinensis*) and human BRCA2 (H). Dark = low
+expected position error between residue pairs (a confidently packed unit).
+Green bars, the DBD (start of the helical domain to end of OB3, mapped from
+human through the MSA). Axes in residues; panels are not to a common scale.
+
+Script: `scripts/plot_colabfold.py`.
